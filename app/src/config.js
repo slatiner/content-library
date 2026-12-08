@@ -10,4 +10,4 @@ export const STORAGE = import.meta.env.VITE_STORAGE === 'file' ? 'file' : 'supab
 
 // The share-link preview Worker (worker/). Empty = share links point straight at the app
 // (no preview in chat apps). Example: 'https://content-library-share.<account>.workers.dev'
-export const SHARE_PREVIEW_URL = '';
+export const SHARE_PREVIEW_URL = 'https://content-library-share.nslatiner.workers.dev';

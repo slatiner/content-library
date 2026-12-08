@@ -586,7 +586,7 @@ describe('sharing', () => {
     await card.find('button.share').trigger('click');
     await flushPromises();
     expect(adapter.calls.at(-1)).toEqual(['shareLink', EXAMPLE.find((e) => e.title === 'Paprika').id]);
-    expect(writeText.mock.calls[0][0]).toMatch(/\?share=tok123$/);
+    expect(writeText.mock.calls[0][0]).toBe('https://content-library-share.nslatiner.workers.dev/s/tok123');
     expect(card.find('.share-note').text()).toBe('Link copied');
     expect(w.find('.overlay.open').exists()).toBe(false);
   });
