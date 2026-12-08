@@ -4,7 +4,7 @@
 // who asked for a code from a shared item are listed too; a request goes away
 // when they redeem a code or it's dismissed.
 import { ref, watch } from 'vue';
-import { createInvite, listInvites, listAccessRequests, dismissAccessRequest } from '../state.js';
+import { createInvite, listInvites, listAccessRequests, dismissAccessRequest, social } from '../state.js';
 import Modal from './Modal.vue';
 
 const open = defineModel('open', { type: Boolean, default: false });
@@ -25,7 +25,10 @@ function stateOf(inv) {
 }
 
 async function refresh() {
-  try { [invites.value, requests.value] = await Promise.all([listInvites(), listAccessRequests()]); }
+  try {
+    [invites.value, requests.value] = await Promise.all([listInvites(), listAccessRequests()]);
+    social.access = requests.value.length;
+  }
   catch (e) { status.value = e.message; }
 }
 

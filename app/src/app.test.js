@@ -18,6 +18,7 @@ let state, App, adapter;
 let ownStatus = '';
 let accessRequests = [];
 // Friends: requests waiting for you, your friends, and whose link ?friend=tok opens.
+let fakeAdmin = false;
 let friendReqs = [];
 let friendList = [];
 let linkOwner = { name: 'Grace Hopper', state: 'new' };
@@ -31,7 +32,7 @@ function fakeAdapter(initial, connState = 'ok', kind = 'file') {
     kind,
     calls,
     async init() {
-      const profile = kind === 'supabase' ? { name: 'Ada Lovelace', avatarUrl: '' } : null;
+      const profile = kind === 'supabase' ? { name: 'Ada Lovelace', avatarUrl: '', isAdmin: fakeAdmin } : null;
       const signedIn = connState === 'ok' || connState === 'needsInvite';
       state.setConnection(connState, connState === 'ok' ? 'Connected' : 'Not connected', signedIn ? account : '', profile);
       return connState === 'ok' ? structuredClone(initial) : null;
@@ -150,6 +151,7 @@ beforeEach(() => {
   groqAnswer = null;
   ownStatus = '';
   accessRequests = [];
+  fakeAdmin = false;
   friendReqs = [];
   friendList = [];
   linkOwner = { name: 'Grace Hopper', state: 'new' };
@@ -739,6 +741,48 @@ describe('sharing', () => {
     expect(w.find('.filebar').text()).toContain('revoked');
     expect(w.find('.card').exists()).toBe(false);
     window.history.replaceState(null, '', '/');
+  });
+});
+
+describe('notification dot', () => {
+  const dot = (w) => w.find('.avatar-btn .notify-dot');
+
+  it('is off when nothing is waiting', async () => {
+    const w = await mountApp(EXAMPLE, 'ok', 'supabase');
+    expect(dot(w).exists()).toBe(false);
+  });
+
+  it('shows for a friend request and clears once answered', async () => {
+    friendReqs = [{ userId: 'u1', name: 'Grace Hopper', avatarUrl: '', createdAt: '2026-12-07T00:00:00Z' }];
+    const w = await mountApp(EXAMPLE, 'ok', 'supabase');
+    expect(dot(w).exists()).toBe(true);
+    expect(w.find('.avatar-btn').attributes('aria-label')).toContain('waiting');
+    await w.find('.avatar-btn').trigger('click');
+    await w.findAll('.popover button').find((b) => b.text().startsWith('Friends')).trigger('click');
+    await flushPromises();
+    await w.findAll('.share-list li')[0].findAll('button')[0].trigger('click');
+    await flushPromises();
+    expect(dot(w).exists()).toBe(false);
+  });
+
+  it('shows for an admin with a sign-up request, and clears when it is dismissed', async () => {
+    fakeAdmin = true;
+    accessRequests = [{ userId: 'u9', email: 'new@example.com', name: 'New Person', message: '', createdAt: '2026-12-07T00:00:00Z' }];
+    const w = await mountApp(EXAMPLE, 'ok', 'supabase');
+    expect(dot(w).exists()).toBe(true);
+    await w.find('.avatar-btn').trigger('click');
+    expect(w.findAll('.popover button').map((b) => b.text())).toContain('Invite someone (1 waiting)');
+    await w.findAll('.popover button').find((b) => b.text().startsWith('Invite someone')).trigger('click');
+    await flushPromises();
+    await w.findAll('button').find((b) => b.text() === 'Dismiss').trigger('click');
+    await flushPromises();
+    expect(dot(w).exists()).toBe(false);
+  });
+
+  it('sign-up requests do not light the dot for a non-admin', async () => {
+    accessRequests = [{ userId: 'u9', email: 'new@example.com', name: 'New Person', message: '', createdAt: '2026-12-07T00:00:00Z' }];
+    const w = await mountApp(EXAMPLE, 'ok', 'supabase');
+    expect(dot(w).exists()).toBe(false);
   });
 });
 

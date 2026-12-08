@@ -28,6 +28,7 @@ export async function signOut() {
   entries.value = [];
   closeFriend();
   social.pending = 0;
+  social.access = 0;
   clearAsk();
 }
 
@@ -47,7 +48,8 @@ export const shareUrl = (token) => SHARE_PREVIEW_URL
 
 // Friends (#34, #35). A member's friend link opens as ?friend=TOKEN; the
 // request needs their say-so, so nothing is shared until they accept.
-export const social = reactive({ pending: 0 });
+// pending: friend requests waiting for you; access: sign-up requests waiting for an admin.
+export const social = reactive({ pending: 0, access: 0 });
 export const friendLink = () => storage.friendLink();
 export const resetFriendLink = () => storage.resetFriendLink();
 export const friendLinkUrl = (token) => `${window.location.origin}${window.location.pathname}?friend=${token}`;
@@ -59,6 +61,11 @@ export const listFriendRequests = () => storage.friendRequests();
 // Updates the count shown on the menu. Never throws: the badge just stays at 0.
 export async function refreshFriendRequests() {
   try { social.pending = (await storage.friendRequests()).length; } catch { social.pending = 0; }
+}
+// Admins only: the count of people asking for an invite code. Never throws.
+export async function refreshAccessRequests() {
+  if (!connection.profile?.isAdmin) { social.access = 0; return; }
+  try { social.access = (await storage.listAccessRequests()).length; } catch { social.access = 0; }
 }
 export async function respondFriendRequest(userId, accept) {
   await storage.respondFriendRequest(userId, accept);

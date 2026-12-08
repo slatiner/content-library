@@ -1,6 +1,6 @@
 <script setup>
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
-import { entries, connection, initStorage, connectStorage, reconnectStorage, signOut, redeemInvite, openShared, filters, ask, deleteEntry, onAddRequest, list, setList, friendView, friendEntries, openFriend, closeFriend, refreshFriendRequests, social } from './state.js';
+import { entries, connection, initStorage, connectStorage, reconnectStorage, signOut, redeemInvite, openShared, filters, ask, deleteEntry, onAddRequest, list, setList, friendView, friendEntries, openFriend, closeFriend, refreshFriendRequests, refreshAccessRequests, social } from './state.js';
 import { countByMedium, filterAndSort, levelOf, inList, isWish } from './lib/entries.js';
 import FilterBar from './components/FilterBar.vue';
 import SettingsMenu from './components/SettingsMenu.vue';
@@ -126,6 +126,7 @@ async function viewFriend(f) {
 watch(() => [connection.state, connection.kind], ([s, kind]) => {
   if (s !== 'ok' || kind !== 'supabase') return;
   refreshFriendRequests();
+  refreshAccessRequests();
   if (friendToken.value) friendsOpen.value = true;
 }, { immediate: true });
 
@@ -178,7 +179,7 @@ onMounted(async () => {
       <div class="header-right">
         <button v-if="showMain" class="add-new-btn" @click="dialog.open(null)">+ Add new</button>
       </div>
-      <SettingsMenu v-if="showMain" :can-change-folder="isFile" :can-share="isOnline" :pending-friends="social.pending" :can-invite="!!connection.profile?.isAdmin"
+      <SettingsMenu v-if="showMain" :can-change-folder="isFile" :can-share="isOnline" :pending-friends="social.pending" :pending-access="social.access" :can-invite="!!connection.profile?.isAdmin"
         :account="connection.state === 'ok' ? connection.account : ''" :profile="connection.profile"
         @change-folder="connectStorage" @sharing="sharingOpen = true" @friends="friendsOpen = true" @invite="inviteOpen = true" @diagnose="diagOpen = true" @backup="backupOpen = true" @account="accountOpen = true" @sign-out="signOut" />
     </header>
