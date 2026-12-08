@@ -17,6 +17,10 @@ let state, App, adapter;
 // viewer's own copy of a shared item ('consumed' | 'wishlist' | '').
 let ownStatus = '';
 let accessRequests = [];
+// Friends: requests waiting for you, your friends, and whose link ?friend=tok opens.
+let friendReqs = [];
+let friendList = [];
+let linkOwner = { name: 'Grace Hopper', state: 'new' };
 
 function fakeAdapter(initial, connState = 'ok', kind = 'file') {
   const calls = [];
@@ -61,6 +65,23 @@ function fakeAdapter(initial, connState = 'ok', kind = 'file') {
         if (token === 'tok123') return { ownerName: 'Ada Lovelace', entries: all };
         if (token === 'item1') return { ownerName: 'Ada Lovelace', entries: all.filter((e) => e.title === 'Paprika') };
         return null;
+      },
+      async friendLink() { return 'mytoken'; },
+      async resetFriendLink() { adapter.calls.push(['resetFriendLink']); return 'newtoken'; },
+      async friendLinkOwner(token) { adapter.calls.push(['friendLinkOwner', token]); return token === 'bad' ? null : structuredClone(linkOwner); },
+      async requestFriend(token) { adapter.calls.push(['requestFriend', token]); return 'requested'; },
+      async friendRequests() { return structuredClone(friendReqs); },
+      async respondFriendRequest(userId, accept) {
+        adapter.calls.push(['respondFriend', userId, accept]);
+        const r = friendReqs.find((x) => x.userId === userId);
+        friendReqs = friendReqs.filter((x) => x.userId !== userId);
+        if (accept) friendList.push({ userId, name: r.name, avatarUrl: '', since: '2026-12-08T00:00:00Z' });
+      },
+      async friends() { return structuredClone(friendList); },
+      async removeFriend(userId) { adapter.calls.push(['removeFriend', userId]); friendList = friendList.filter((f) => f.userId !== userId); },
+      async friendEntries(userId) {
+        adapter.calls.push(['friendEntries', userId]);
+        return structuredClone(initial).filter((e) => e.title === 'Paprika').map((e) => ({ ...e, insights: '' }));
       },
       async viewer() { return structuredClone(viewer); },
       async ownStatusOf(medium, title) { calls.push(['ownStatusOf', medium, title]); return ownStatus; },
@@ -129,6 +150,11 @@ beforeEach(() => {
   groqAnswer = null;
   ownStatus = '';
   accessRequests = [];
+  friendReqs = [];
+  friendList = [];
+  linkOwner = { name: 'Grace Hopper', state: 'new' };
+  try { localStorage.removeItem('pendingFriend'); } catch { /* none */ }
+  history.replaceState(null, '', '/');
 });
 
 const tagCounts = (w) => w.findAll('.tag-check .tag-count').map((c) => c.text());
@@ -405,7 +431,7 @@ describe('signing in (Supabase storage)', () => {
     const menu = w.find('.account-menu .popover');
     expect(menu.classes()).toContain('open');
     expect(menu.find('.menu-who').text()).toContain('me@example.com');
-    expect(menu.findAll('button').map((b) => b.text())).toEqual(['Sharing', 'Diagnose connection', 'Export / Import JSON', 'Your data', 'Sign out']);
+    expect(menu.findAll('button').map((b) => b.text())).toEqual(['Sharing', 'Friends', 'Diagnose connection', 'Export / Import JSON', 'Your data', 'Sign out']);
     await menu.findAll('button').find((b) => b.text() === 'Sign out').trigger('click');
     await flushPromises();
     expect(adapter.calls.at(-1)).toEqual(['signOut']);
@@ -713,6 +739,134 @@ describe('sharing', () => {
     expect(w.find('.filebar').text()).toContain('revoked');
     expect(w.find('.card').exists()).toBe(false);
     window.history.replaceState(null, '', '/');
+  });
+});
+
+describe('friends (#34, #35)', () => {
+  const openFriends = async (w) => {
+    await w.find('.avatar-btn').trigger('click');
+    await w.findAll('.popover button').find((b) => b.text().startsWith('Friends')).trigger('click');
+    await flushPromises();
+  };
+  const btn = (w, label) => w.findAll('button').find((b) => b.text() === label);
+
+  it('file mode has no Friends item', async () => {
+    const w = await mountApp();
+    expect(w.findAll('.popover button').map((b) => b.text())).not.toContain('Friends');
+  });
+
+  it('the menu shows how many requests are waiting', async () => {
+    friendReqs = [{ userId: 'u1', name: 'Grace Hopper', avatarUrl: '', createdAt: '2026-12-07T00:00:00Z' }];
+    const w = await mountApp(EXAMPLE, 'ok', 'supabase');
+    expect(w.findAll('.popover button').map((b) => b.text())).toContain('Friends (1 waiting)');
+  });
+
+  it('copies your friend link', async () => {
+    const w = await mountApp(EXAMPLE, 'ok', 'supabase');
+    const writeText = vi.fn().mockResolvedValue();
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    await openFriends(w);
+    await btn(w, 'Copy friend link').trigger('click');
+    await flushPromises();
+    expect(writeText.mock.calls[0][0]).toMatch(/\?friend=mytoken$/);
+  });
+
+  it('accepting a request makes a friend, and declining drops it', async () => {
+    friendReqs = [
+      { userId: 'u1', name: 'Grace Hopper', avatarUrl: '', createdAt: '2026-12-07T00:00:00Z' },
+      { userId: 'u2', name: 'Alan Turing', avatarUrl: '', createdAt: '2026-12-07T01:00:00Z' },
+    ];
+    const w = await mountApp(EXAMPLE, 'ok', 'supabase');
+    await openFriends(w);
+    expect(w.text()).toContain('Grace Hopper wants to be friends');
+    await w.findAll('.share-list li')[0].findAll('button')[0].trigger('click');
+    await flushPromises();
+    expect(adapter.calls).toContainEqual(['respondFriend', 'u1', true]);
+    expect(w.text()).toContain('Grace Hopper is now your friend');
+    await w.findAll('.share-list li').find((li) => li.text().includes('Alan Turing')).findAll('button')[1].trigger('click');
+    await flushPromises();
+    expect(adapter.calls).toContainEqual(['respondFriend', 'u2', false]);
+    expect(w.text()).not.toContain('Alan Turing wants');
+    // The waiting count on the menu is cleared.
+    expect(w.findAll('.popover button').map((b) => b.text())).toContain('Friends');
+  });
+
+  it('a friend link asks before sending the request, then waits for the other side', async () => {
+    history.replaceState(null, '', '/?friend=tok');
+    const w = await mountApp(EXAMPLE, 'ok', 'supabase');
+    expect(w.text()).toContain('Grace Hopper sent you their friend link');
+    expect(adapter.calls.some((c) => c[0] === 'requestFriend')).toBe(false);
+    await btn(w, 'Send request').trigger('click');
+    await flushPromises();
+    expect(adapter.calls).toContainEqual(['requestFriend', 'tok']);
+    expect(w.text()).toContain('Grace Hopper has to accept it before anything is shared');
+    expect(localStorage.getItem('pendingFriend')).toBeNull();
+  });
+
+  it('"Not now" sends nothing and forgets the link', async () => {
+    history.replaceState(null, '', '/?friend=tok');
+    const w = await mountApp(EXAMPLE, 'ok', 'supabase');
+    await btn(w, 'Not now').trigger('click');
+    await flushPromises();
+    expect(adapter.calls.some((c) => c[0] === 'requestFriend')).toBe(false);
+    expect(localStorage.getItem('pendingFriend')).toBeNull();
+  });
+
+  it('your own link, an existing friend and a bad link are explained, not sent', async () => {
+    linkOwner = { name: 'Ada Lovelace', state: 'self' };
+    history.replaceState(null, '', '/?friend=tok');
+    let w = await mountApp(EXAMPLE, 'ok', 'supabase');
+    expect(w.text()).toContain('your own friend link');
+    expect(btn(w, 'Send request')).toBeUndefined();
+    w.unmount();
+    document.body.innerHTML = '';
+    history.replaceState(null, '', '/?friend=bad');
+    w = await mountApp(EXAMPLE, 'ok', 'supabase');
+    expect(w.text()).toContain('friend link doesn\'t work any more');
+  });
+
+  it('the link survives sign-in and the invite code, and is answered afterwards', async () => {
+    history.replaceState(null, '', '/?friend=tok');
+    const w = await mountApp(EXAMPLE, 'signedOut', 'supabase');
+    expect(w.text()).toContain('sent a friend link');
+    expect(localStorage.getItem('pendingFriend')).toBe('tok');
+    w.unmount();
+    document.body.innerHTML = '';
+    const w2 = await mountApp(EXAMPLE, 'ok', 'supabase');
+    expect(w2.text()).toContain('Grace Hopper sent you their friend link');
+  });
+
+  it('opens a friend\'s library read-only and goes back', async () => {
+    friendList = [{ userId: 'u1', name: 'Grace Hopper', avatarUrl: '', since: '2026-12-01T00:00:00Z' }];
+    const w = await mountApp(EXAMPLE, 'ok', 'supabase');
+    await openFriends(w);
+    await btn(w, 'View library').trigger('click');
+    await flushPromises();
+    expect(adapter.calls).toContainEqual(['friendEntries', 'u1']);
+    expect(w.find('.friend-bar').text()).toContain("Grace Hopper's library");
+    expect(titles(w)).toEqual(['Paprika']);
+    // Read-only: opening a card doesn't open the edit form.
+    await w.find('.card').trigger('click');
+    expect(w.find('.overlay.open').exists()).toBe(false);
+    expect(w.find('.add-new-btn').exists()).toBe(true);
+    await btn(w, 'Back to my library').trigger('click');
+    await flushPromises();
+    expect(w.find('.friend-bar').exists()).toBe(false);
+    expect(titles(w).length).toBeGreaterThan(1);
+  });
+
+  it('removing a friend asks first', async () => {
+    friendList = [{ userId: 'u1', name: 'Grace Hopper', avatarUrl: '', since: '2026-12-01T00:00:00Z' }];
+    const w = await mountApp(EXAMPLE, 'ok', 'supabase');
+    await openFriends(w);
+    confirm.mockReturnValueOnce(false);
+    await btn(w, 'Remove').trigger('click');
+    await flushPromises();
+    expect(adapter.calls.some((c) => c[0] === 'removeFriend')).toBe(false);
+    await btn(w, 'Remove').trigger('click');
+    await flushPromises();
+    expect(adapter.calls).toContainEqual(['removeFriend', 'u1']);
+    expect(w.text()).toContain('No friends yet');
   });
 });
 

@@ -395,3 +395,7 @@ header.top .account-menu{align-self:center;}
   .card .share{opacity:0;transition:opacity .15s ease;}
   .card:hover .share,.card:focus-within .share,.card .share.copied{opacity:1;}
 }
+
+.friend-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 12px;font-size:13px;color:var(--muted, inherit);}
+.friend-incoming{padding-bottom:12px;border-bottom:1px solid var(--line);}
+.share-list .btn+.btn{margin-left:4px;}

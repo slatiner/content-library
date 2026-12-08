@@ -28,6 +28,14 @@
 //   listShareLinks()        (supabase only) [{ token, entryId, createdAt }]
 //   revokeShareLink(token)  (supabase only)
 //   sharedByLink(token)     (supabase only, works signed out) { ownerName, entries } or null
+//   friendLink() / resetFriendLink()  (supabase only) the member's friend link token
+//   friendLinkOwner(token)  (supabase only) { name, state: 'self'|'friends'|'pending'|'new' } or null
+//   requestFriend(token)    (supabase only) 'requested' | 'friends'; throws the database's message
+//   friendRequests()        (supabase only) [{ userId, name, avatarUrl, createdAt }] waiting for you
+//   respondFriendRequest(userId, accept)  (supabase only)
+//   friends()               (supabase only) [{ userId, name, avatarUrl, since }]
+//   removeFriend(userId)    (supabase only)
+//   friendEntries(userId)   (supabase only) a friend's entries as shared with you, no notes
 //   exportAccount()         (supabase only) everything stored for the account, one object (#29)
 //   deleteAccount()         (supabase only) delete the account and its data, then sign out
 //   saveEntry(entry, all)   create or update one entry (all = the full list after the change)

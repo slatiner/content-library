@@ -219,18 +219,81 @@ export function createSupabaseStorage(setStatus, { url, key, client } = {}) {
       return { ownerName: data[0].owner_name, entries: data.map((r) => rowToEntry(r.entry)) };
     },
 
+    // ---- Friends (#34, #35) ----
+
+    // The caller's friend link token (created on first use), or a new one that
+    // replaces it.
+    async friendLink() {
+      const { data, error } = await sb.rpc('my_friend_link');
+      if (error) fail('Could not get your friend link', error);
+      return data;
+    },
+
+    async resetFriendLink() {
+      const { data, error } = await sb.rpc('reset_friend_link');
+      if (error) fail('Could not reset your friend link', error);
+      return data;
+    },
+
+    // Whose link this is: { name, state: 'self' | 'friends' | 'pending' | 'new' },
+    // or null for an unknown or reset link.
+    async friendLinkOwner(token) {
+      const { data, error } = await sb.rpc('friend_link_owner', { p_token: token });
+      if (error) fail('Could not open this friend link', error);
+      return data.length ? { name: data[0].name, state: data[0].state } : null;
+    },
+
+    // 'requested' (waiting for them) or 'friends'. Throws the database's message.
+    async requestFriend(token) {
+      const { data, error } = await sb.rpc('request_friend', { p_token: token });
+      if (error) throw new Error(error.message);
+      return data;
+    },
+
+    // Requests waiting for you, as { userId, name, avatarUrl, createdAt }.
+    async friendRequests() {
+      const { data, error } = await sb.rpc('friend_requests_in');
+      if (error) fail('Could not load friend requests', error);
+      return data.map((r) => ({ userId: r.user_id, name: r.name, avatarUrl: r.avatar_url, createdAt: r.created_at }));
+    },
+
+    async respondFriendRequest(userId, accept) {
+      const { error } = await sb.rpc('respond_friend_request', { p_from: userId, p_accept: accept });
+      if (error) throw new Error(error.message);
+    },
+
+    // Your friends, as { userId, name, avatarUrl, since }.
+    async friends() {
+      const { data, error } = await sb.rpc('my_friends');
+      if (error) fail('Could not load your friends', error);
+      return data.map((r) => ({ userId: r.user_id, name: r.name, avatarUrl: r.avatar_url, since: r.since }));
+    },
+
+    async removeFriend(userId) {
+      const { error } = await sb.rpc('remove_friend', { p_user: userId });
+      if (error) fail('Could not remove this friend', error);
+    },
+
+    // A friend's library as they share it with you: no notes, no private entries.
+    async friendEntries(userId) {
+      const { data, error } = await sb.rpc('shared_entries', { p_owner: userId });
+      if (error) fail('Could not load this library', error);
+      return data.map(rowToEntry);
+    },
+
     // ---- Your data (#29) ----
 
     // Everything stored for this account, as one object for a JSON download.
     // Notes included; invites only those this account created.
     async exportAccount() {
-      const [member, links, invites, request] = await Promise.all([
+      const [member, links, invites, request, friends] = await Promise.all([
         sb.from('members').select('is_admin, joined_at, default_visibility').eq('user_id', user.id).maybeSingle(),
         sb.from('share_links').select('token, entry_id, created_at').order('created_at'),
         sb.from('invites').select('code, created_at, expires_at, used_at').eq('created_by', user.id).order('created_at'),
         sb.from('access_requests').select('message, created_at').eq('user_id', user.id).limit(1),
+        sb.rpc('my_friends'),
       ]);
-      const failed = [member, links, invites, request].find((r) => r.error);
+      const failed = [member, links, invites, request, friends].find((r) => r.error);
       if (failed) fail('Could not export your data', failed.error);
       const m = user.user_metadata || {};
       return {
@@ -240,6 +303,8 @@ export function createSupabaseStorage(setStatus, { url, key, client } = {}) {
         entries: member.data ? await loadAll() : [],
         shareLinks: links.data.map((r) => ({ token: r.token, entryId: r.entry_id, createdAt: r.created_at })),
         invitesCreated: invites.data.map((r) => ({ code: r.code, createdAt: r.created_at, expiresAt: r.expires_at, usedAt: r.used_at })),
+        friends: friends.data.map((r) => ({ name: r.name, since: r.since })),
+        friends: friends.data.map((r) => ({ name: r.name, since: r.since })),
         accessRequest: request.data[0] ? { message: request.data[0].message, createdAt: request.data[0].created_at } : null,
       };
     },

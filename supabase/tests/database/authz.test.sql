@@ -10,7 +10,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(95);
+select plan(130);
 
 -- ---- Every table, including future ones ----
 
@@ -291,6 +291,87 @@ select throws_ok('select public.claim_assistant_request()', '42501', null, 'a ne
 reset role;
 select is((select array_agg(count) from public.assistant_usage where user_id = '00000000-0000-0000-0000-00000000000b'),
   array[50], 'only today''s count is kept');
+
+-- ---- Friends (#34, #35) ----
+
+set local role authenticated;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+select is(length(public.my_friend_link()), 32, 'a member gets a friend link');
+reset role;
+create temp table tok as select token from public.friend_links where user_id = '00000000-0000-0000-0000-00000000000a';
+grant select on tok to authenticated;
+set local role authenticated;
+select is(public.my_friend_link(), (select token from tok), 'the friend link stays the same between calls');
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+select throws_ok('select public.my_friend_link()', '42501', null, 'a newcomer without an invite has no friend link');
+select throws_ok($$ select public.request_friend((select token from tok)) $$, '42501', null, 'a newcomer cannot send a friend request');
+
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+select results_eq($$ select name, state from public.friend_link_owner((select token from tok)) $$,
+  $$ values ('Ada Admin'::text, 'new'::text) $$, 'opening a link shows whose it is');
+select is_empty($$ select 1 from public.friend_link_owner('nope') $$, 'an unknown link shows nobody');
+select throws_ok($$ select public.request_friend('nope') $$, 'P0001', null, 'an unknown link cannot be used');
+select is(public.request_friend((select token from tok)), 'requested', 'a member can ask to be friends');
+select is(public.request_friend((select token from tok)), 'requested', 'asking twice is harmless');
+select is((select state from public.friend_link_owner((select token from tok))), 'pending', 'the link shows the request is waiting');
+select is_empty($$ select 1 from public.my_friends() $$, 'nobody is a friend before the owner agrees');
+select set_eq($$ select id from public.shared_entries('00000000-0000-0000-0000-00000000000a') $$,
+  array['a_public', 'a_default'], 'a pending request opens no friends-level entries');
+select is_empty($$ select 1 from public.friend_requests_in() $$, 'the one who asked has nothing to answer');
+select throws_ok($$ select public.respond_friend_request('00000000-0000-0000-0000-00000000000a', true) $$, 'P0001', null,
+  'nobody can answer a request that was not sent to them');
+select throws_ok('select 1 from public.friend_requests', '42501', null, 'requests are not readable directly');
+select throws_ok('select 1 from public.friend_links', '42501', null, 'friend links are not readable directly');
+select throws_ok($$ insert into public.friendships (user_a, user_b) values ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-00000000000b') $$,
+  '42501', null, 'friendships cannot be written directly');
+
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+select throws_ok($$ select public.request_friend((select token from tok)) $$, 'P0001', null, 'you cannot befriend yourself');
+select results_eq('select user_id::text from public.friend_requests_in()', array['00000000-0000-0000-0000-00000000000b'],
+  'the owner sees the request');
+select lives_ok($$ select public.respond_friend_request('00000000-0000-0000-0000-00000000000b', true) $$, 'the owner can accept');
+select throws_ok($$ select public.respond_friend_request('00000000-0000-0000-0000-00000000000b', true) $$, 'P0001', null,
+  'a request can be answered once');
+select results_eq('select user_id::text from public.my_friends()', array['00000000-0000-0000-0000-00000000000b'], 'the owner now has a friend');
+
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+select results_eq('select user_id::text from public.my_friends()', array['00000000-0000-0000-0000-00000000000a'], 'and so does the one who asked');
+select set_eq($$ select id from public.shared_entries('00000000-0000-0000-0000-00000000000a') $$,
+  array['a_public', 'a_default', 'a_friends'], 'friends see each other''s friends-level entries');
+select lives_ok($$ select public.remove_friend('00000000-0000-0000-0000-00000000000a') $$, 'either side can end a friendship');
+select is_empty($$ select 1 from public.my_friends() $$, 'the friendship is gone');
+select set_eq($$ select id from public.shared_entries('00000000-0000-0000-0000-00000000000a') $$,
+  array['a_public', 'a_default'], 'and so is the friends-level access');
+
+-- A declined request leaves nothing behind.
+select public.request_friend((select token from tok));
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+select lives_ok($$ select public.respond_friend_request('00000000-0000-0000-0000-00000000000b', false) $$, 'the owner can decline');
+select is_empty($$ select 1 from public.my_friends() $$, 'declining makes no friendship');
+select is_empty($$ select 1 from public.friend_requests_in() $$, 'declining clears the request');
+
+-- Both asked: the second request completes the friendship.
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+select public.my_friend_link();
+reset role;
+create temp table tok_b as select token from public.friend_links where user_id = '00000000-0000-0000-0000-00000000000b';
+grant select on tok_b to authenticated;
+set local role authenticated;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+select is(public.request_friend((select token from tok_b)), 'requested', 'a asks b');
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+select is(public.request_friend((select token from tok)), 'friends', 'b asking a back makes them friends');
+select is_empty($$ select 1 from public.friend_requests_in() $$, 'no request is left over');
+
+-- Resetting a link kills the old one.
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+select isnt(public.reset_friend_link(), (select token from tok), 'a reset gives a new link');
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+select is_empty($$ select 1 from public.friend_link_owner((select token from tok)) $$, 'the old link no longer works');
+reset role;
+delete from public.friendships;
+delete from public.friend_requests;
+drop table tok, tok_b;
 
 -- ---- Account deletion and cleanup (#29) ----
 

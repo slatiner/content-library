@@ -26,6 +26,8 @@ export const reconnectStorage = async () => loaded(await storage.reconnect());
 export async function signOut() {
   await storage.signOut();
   entries.value = [];
+  closeFriend();
+  social.pending = 0;
   clearAsk();
 }
 
@@ -42,6 +44,43 @@ export const revokeShareLink = (token) => storage.revokeShareLink(token);
 export const shareUrl = (token) => SHARE_PREVIEW_URL
   ? `${SHARE_PREVIEW_URL.replace(/\/$/, '')}/s/${token}`
   : `${window.location.origin}${window.location.pathname}?share=${token}`;
+
+// Friends (#34, #35). A member's friend link opens as ?friend=TOKEN; the
+// request needs their say-so, so nothing is shared until they accept.
+export const social = reactive({ pending: 0 });
+export const friendLink = () => storage.friendLink();
+export const resetFriendLink = () => storage.resetFriendLink();
+export const friendLinkUrl = (token) => `${window.location.origin}${window.location.pathname}?friend=${token}`;
+export const friendLinkOwner = (token) => storage.friendLinkOwner(token);
+export const requestFriend = (token) => storage.requestFriend(token);
+export const listFriends = () => storage.friends();
+export const removeFriend = (userId) => storage.removeFriend(userId);
+export const listFriendRequests = () => storage.friendRequests();
+// Updates the count shown on the menu. Never throws: the badge just stays at 0.
+export async function refreshFriendRequests() {
+  try { social.pending = (await storage.friendRequests()).length; } catch { social.pending = 0; }
+}
+export async function respondFriendRequest(userId, accept) {
+  await storage.respondFriendRequest(userId, accept);
+  await refreshFriendRequests();
+}
+
+// Looking at a friend's library, read-only: friendView is { userId, name } while
+// it is open, and friendEntries holds what they share with friends.
+export const friendView = ref(null);
+export const friendEntries = ref([]);
+export async function openFriend(friend) {
+  const list = await storage.friendEntries(friend.userId);
+  clearAsk();
+  friendEntries.value = list;
+  friendView.value = { userId: friend.userId, name: friend.name };
+}
+export function closeFriend() {
+  if (!friendView.value) return;
+  friendView.value = null;
+  friendEntries.value = [];
+  clearAsk();
+}
 
 // Your data (#29).
 export const exportAccount = () => storage.exportAccount();

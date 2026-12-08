@@ -1,6 +1,6 @@
 <script setup>
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
-import { entries, connection, initStorage, connectStorage, reconnectStorage, signOut, redeemInvite, openShared, filters, ask, deleteEntry, onAddRequest, list, setList } from './state.js';
+import { entries, connection, initStorage, connectStorage, reconnectStorage, signOut, redeemInvite, openShared, filters, ask, deleteEntry, onAddRequest, list, setList, friendView, friendEntries, openFriend, closeFriend, refreshFriendRequests, social } from './state.js';
 import { countByMedium, filterAndSort, levelOf, inList, isWish } from './lib/entries.js';
 import FilterBar from './components/FilterBar.vue';
 import SettingsMenu from './components/SettingsMenu.vue';
@@ -10,6 +10,7 @@ import BackupDialog from './components/BackupDialog.vue';
 import DiagnosticsDialog from './components/DiagnosticsDialog.vue';
 import InviteDialog from './components/InviteDialog.vue';
 import SharingDialog from './components/SharingDialog.vue';
+import FriendsDialog from './components/FriendsDialog.vue';
 import AccountDialog from './components/AccountDialog.vue';
 import SharedItem from './components/SharedItem.vue';
 import GoogleButton from './components/GoogleButton.vue';
@@ -39,7 +40,8 @@ watch(list, async () => {
 });
 
 // Consumed or Wishlist (#47): the filter counts and grid show the current list only.
-const listed = computed(() => entries.value.filter(inList(list.value)));
+// A friend's library (#35) replaces the grid while it's open; it has no wishlist.
+const listed = computed(() => friendView.value ? friendEntries.value : entries.value.filter(inList(list.value)));
 const counts = computed(() => countByMedium(listed.value));
 const visible = computed(() => filterAndSort(listed.value, filters, ask.criteria));
 // Large libraries render a page of cards at a time as you scroll.
@@ -49,6 +51,7 @@ const { shown, more, sentinel } = useProgressive(visible, () => [list.value, fil
 // While the library loads, a grid of grey placeholder cards holds its place.
 const showLoading = computed(() => connection.state === 'checking');
 const showMain = computed(() => connection.state === 'ok' || connection.state === 'unsupported');
+const showFriend = computed(() => showMain.value && !!friendView.value);
 const showSetup = computed(() => connection.state === 'none');
 const showSignIn = computed(() => connection.state === 'signedOut');
 const showRedeem = computed(() => connection.state === 'needsInvite');
@@ -65,6 +68,7 @@ const backupOpen = ref(false);
 const diagOpen = ref(false);
 const inviteOpen = ref(false);
 const sharingOpen = ref(false);
+const friendsOpen = ref(false);
 const accountOpen = ref(false);
 const headerEl = ref(null);
 const { compact, tucked } = useScrollChrome(headerEl);
@@ -95,6 +99,35 @@ async function redeem() {
   } catch (e) { redeemError.value = e.message; }
   finally { redeeming.value = false; }
 }
+
+// A friend link (?friend=TOKEN) is kept across the sign-in and invite steps, then
+// the Friends dialog opens to ask whether to send the request.
+const PENDING_FRIEND = 'pendingFriend';
+function pendingFriendToken() {
+  const fromUrl = new URLSearchParams(window.location.search).get('friend');
+  try {
+    if (fromUrl) {
+      localStorage.setItem(PENDING_FRIEND, fromUrl);
+      history.replaceState(null, '', window.location.pathname + window.location.hash);
+    }
+    return fromUrl || localStorage.getItem(PENDING_FRIEND) || '';
+  } catch { return fromUrl || ''; }
+}
+const friendToken = ref(pendingFriendToken());
+function friendLinkHandled() {
+  friendToken.value = '';
+  try { localStorage.removeItem(PENDING_FRIEND); } catch { /* storage unavailable */ }
+}
+async function viewFriend(f) {
+  try { await openFriend(f); window.scrollTo?.(0, 0); }
+  catch (e) { alert(e.message); }
+}
+// Once signed in as a member: ask about a friend link, and count requests waiting.
+watch(() => [connection.state, connection.kind], ([s, kind]) => {
+  if (s !== 'ok' || kind !== 'supabase') return;
+  refreshFriendRequests();
+  if (friendToken.value) friendsOpen.value = true;
+}, { immediate: true });
 
 onAddRequest((text) => dialog.value.describe(text));
 // A share link (?share=TOKEN) opens that read-only view instead of the user's own
@@ -145,9 +178,9 @@ onMounted(async () => {
       <div class="header-right">
         <button v-if="showMain" class="add-new-btn" @click="dialog.open(null)">+ Add new</button>
       </div>
-      <SettingsMenu v-if="showMain" :can-change-folder="isFile" :can-share="isOnline" :can-invite="!!connection.profile?.isAdmin"
+      <SettingsMenu v-if="showMain" :can-change-folder="isFile" :can-share="isOnline" :pending-friends="social.pending" :can-invite="!!connection.profile?.isAdmin"
         :account="connection.state === 'ok' ? connection.account : ''" :profile="connection.profile"
-        @change-folder="connectStorage" @sharing="sharingOpen = true" @invite="inviteOpen = true" @diagnose="diagOpen = true" @backup="backupOpen = true" @account="accountOpen = true" @sign-out="signOut" />
+        @change-folder="connectStorage" @sharing="sharingOpen = true" @friends="friendsOpen = true" @invite="inviteOpen = true" @diagnose="diagOpen = true" @backup="backupOpen = true" @account="accountOpen = true" @sign-out="signOut" />
     </header>
 
     <div v-if="connection.state !== 'ok'" class="filebar" :class="{ plain: connection.state === 'checking' }">
@@ -179,6 +212,7 @@ onMounted(async () => {
 
     <div v-if="showSignIn" class="setup bare">
       <p v-if="inviteCode">You've been invited. Sign in with Google to accept, and your code will be filled in.</p>
+      <p v-else-if="friendToken">You've been sent a friend link. Sign in with Google to answer it. New here? You'll need an invite code first.</p>
       <p v-else>Your library is stored in your account. Sign in with Google to see it. New here? You'll need an invite code.</p>
       <GoogleButton @click="connectStorage" />
       <p class="setup-foot"><a href="privacy.html" target="_blank" rel="noopener">Privacy policy</a></p>
@@ -205,7 +239,20 @@ onMounted(async () => {
       <div v-if="!visible.length" class="empty">No matches.</div>
     </div>
 
-    <div v-if="showMain" class="library" @touchstart.passive="swipe.touchstart" @touchmove.passive="swipe.touchmove" @touchend.passive="swipe.touchend" @touchcancel.passive="swipe.touchcancel">
+    <div v-if="showFriend" class="shared-view">
+      <div class="friend-bar">
+        <span>{{ friendView.name || 'A friend' }}'s library, as they share it with friends</span>
+        <button class="btn ghost small" @click="closeFriend">Back to my library</button>
+      </div>
+      <FilterBar :counts="counts" :class="{ tucked }" />
+      <TransitionGroup name="card" tag="div" class="grid">
+        <EntryCard v-for="e in shown" :key="e.id" :entry="e" readonly />
+      </TransitionGroup>
+      <div v-if="more" ref="sentinel" class="grid-more" aria-hidden="true"></div>
+      <div v-if="!visible.length" class="empty">{{ listed.length ? 'No matches.' : 'Nothing shared with you yet.' }}</div>
+    </div>
+
+    <div v-if="showMain && !showFriend" class="library" @touchstart.passive="swipe.touchstart" @touchmove.passive="swipe.touchmove" @touchend.passive="swipe.touchend" @touchcancel.passive="swipe.touchcancel">
       <FilterBar with-lists :counts="counts" :drag="listDrag" :class="{ tucked }" />
       <!-- Keyed by list, so a switch swaps the whole grid instead of fading cards one by one. -->
       <TransitionGroup ref="libGrid" :key="list" name="card" tag="div" class="grid">
@@ -229,5 +276,6 @@ onMounted(async () => {
   <DiagnosticsDialog v-model:open="diagOpen" />
   <InviteDialog v-model:open="inviteOpen" />
   <SharingDialog v-model:open="sharingOpen" />
+  <FriendsDialog v-model:open="friendsOpen" :link-token="friendToken" @handled="friendLinkHandled" @view="viewFriend" />
   <AccountDialog v-model:open="accountOpen" />
 </template>
