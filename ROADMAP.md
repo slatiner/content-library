@@ -36,7 +36,7 @@ Run `gh issue list --label phase-1-music` (etc.) to see live status for a phase.
 | 4 | Auth & multi-user | ✅ Done | [Phase 4](../../milestone/4) |
 | 5 | Reconnect assistant to backend | ✅ Done (server-side search #23 moved to Phase 6) | [Phase 5](../../milestone/5) |
 | 5.5 | Wishlist | ✅ Done | [Phase 5.5](../../milestone/8) |
-| 6 | Sharing & recommendations | 🚧 In progress (friends #34, #35 built, awaiting verification) | [Phase 6](../../milestone/6) |
+| 6 | Sharing & recommendations | 🚧 In progress (friends #34, #35 built, awaiting verification; #36–#38 not started) | [Phase 6](../../milestone/6) |
 
 ## Decisions
 
@@ -436,6 +436,22 @@ Built on Phases 3–5, in stages so each one is useful on its own:
    liked X also liked Y". These need the canonical IDs from Phase 3.
 
 Sharing user-written notes also needs basic blocking and reporting.
+
+**Status (2026-12-08):** stage 1 (friends, #34 and #35) is built and awaiting
+verification. Stages 2 and 3 and blocking/reporting (#38) are **not started and
+low priority for now**. #38 is to be built together with #36 so it covers real
+shared content. Design agreed so far:
+
+- **Recommendations (#36):** "Recommend" on an entry, friends only, optional
+  note up to 500 characters. The recipient gets a snapshot (item details, the
+  sender's rating, the note for them; never the sender's private notes). Inbox
+  menu item, unread count joins the red dot. One-click "Add to my wishlist" or
+  Dismiss. Cap of 10 unanswered per sender to recipient.
+- **Block and report (#38):** block ends the friendship, drops pending requests
+  and recommendations, and silently ignores later ones; unblock from the Friends
+  dialog. Report (optional reason) goes to an admin Reports list with the red
+  dot; the admin can dismiss or suspend (remove member access, data kept, a
+  fresh invite restores it).
 
 ## Open questions / not yet scheduled
 
