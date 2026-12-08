@@ -2,7 +2,7 @@
 import { reactive, ref } from 'vue';
 import { MEDIA, SORT_ON_WISHLIST, asWish, uid } from './lib/entries.js';
 import { createFileStorage, createSupabaseStorage } from './lib/storage/index.js';
-import { STORAGE, SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from './config.js';
+import { STORAGE, SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, SHARE_PREVIEW_URL } from './config.js';
 import { llmJson, FIND_TASK, normalizeFind, askChipsFor } from './lib/llm.js';
 
 export const entries = ref([]);
@@ -39,7 +39,9 @@ export const setDefaultVisibility = (level) => storage.setDefaultVisibility(leve
 export const shareLink = (entryId = null) => storage.shareLink(entryId);
 export const listShareLinks = () => storage.listShareLinks();
 export const revokeShareLink = (token) => storage.revokeShareLink(token);
-export const shareUrl = (token) => `${window.location.origin}${window.location.pathname}?share=${token}`;
+export const shareUrl = (token) => SHARE_PREVIEW_URL
+  ? `${SHARE_PREVIEW_URL.replace(/\/$/, '')}/s/${token}`
+  : `${window.location.origin}${window.location.pathname}?share=${token}`;
 
 // Your data (#29).
 export const exportAccount = () => storage.exportAccount();

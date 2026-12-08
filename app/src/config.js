@@ -7,3 +7,7 @@ export const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_WA7-7xQJe6iD4iqq-jfFjw_z
 // 'supabase' (default) or 'file' (the old local-folder storage, for offline use):
 //   VITE_STORAGE=file npm run dev
 export const STORAGE = import.meta.env.VITE_STORAGE === 'file' ? 'file' : 'supabase';
+
+// The share-link preview Worker (worker/). Empty = share links point straight at the app
+// (no preview in chat apps). Example: 'https://content-library-share.<account>.workers.dev'
+export const SHARE_PREVIEW_URL = '';

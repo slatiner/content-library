@@ -1,0 +1,9 @@
+name = "content-library-share"
+main = "index.js"
+compatibility_date = "2026-01-01"
+
+# All public: the publishable key is already in the page's source.
+[vars]
+APP_URL = "https://slatiner.github.io/content-library/"
+SUPABASE_URL = "https://xoxpbhsptxttjuthgcai.supabase.co"
+SUPABASE_PUBLISHABLE_KEY = "sb_publishable_WA7-7xQJe6iD4iqq-jfFjw_z1KgX1P9"
